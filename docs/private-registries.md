@@ -1,3 +1,8 @@
+!!! tip "Add logins from the dashboard"
+    With the [web dashboard](web-dashboard.md) enabled, you can add, test and remove registry logins for Docker
+    Hub, GHCR and any other registry from your browser, without a `config.json`. A login saved there takes
+    precedence for its registry over the methods below.
+
 Watchtower supports private Docker image registries. In many cases, accessing a private registry
 requires a valid username and password (i.e., _credentials_). In order to operate in such an
 environment, watchtower needs to know the credentials to access the registry. 

@@ -171,6 +171,24 @@ func RegisterSystemFlags(rootCmd *cobra.Command) {
 		"Sets an authentication token to HTTP API requests.")
 
 	flags.BoolP(
+		"http-api-ui",
+		"",
+		envBool("WATCHTOWER_HTTP_API_UI"),
+		"Serves a web dashboard to view containers, run checks and updates, and manage registry logins")
+
+	flags.IntP(
+		"http-api-port",
+		"",
+		envInt("WATCHTOWER_HTTP_API_PORT"),
+		"The port the HTTP API and the dashboard listen on")
+
+	flags.StringP(
+		"registry-credentials-file",
+		"",
+		envString("WATCHTOWER_REGISTRY_CREDENTIALS_FILE"),
+		"File used to store the registry logins added through the dashboard")
+
+	flags.BoolP(
 		"http-api-periodic-polls",
 		"",
 		envBool("WATCHTOWER_HTTP_API_PERIODIC_POLLS"),
@@ -437,6 +455,8 @@ func SetDefaults() {
 	viper.SetDefault("DOCKER_HOST", "unix:///var/run/docker.sock")
 	viper.SetDefault("WATCHTOWER_POLL_INTERVAL", defaultInterval)
 	viper.SetDefault("WATCHTOWER_TIMEOUT", time.Second*10)
+	viper.SetDefault("WATCHTOWER_HTTP_API_PORT", 8080)
+	viper.SetDefault("WATCHTOWER_REGISTRY_CREDENTIALS_FILE", "/data/registries.json")
 	viper.SetDefault("WATCHTOWER_NOTIFICATIONS", []string{})
 	viper.SetDefault("WATCHTOWER_NOTIFICATIONS_LEVEL", "info")
 	viper.SetDefault("WATCHTOWER_NOTIFICATION_EMAIL_SERVER_PORT", 25)

@@ -331,3 +331,16 @@ func TestBuildFilterDisableContainer(t *testing.T) {
 	assert.False(t, filter(container))
 	container.AssertExpectations(t)
 }
+
+func TestFilterByContainerNames(t *testing.T) {
+	assert.Nil(t, FilterByContainerNames(nil, nil))
+
+	filter := FilterByContainerNames([]string{"web", "/worker"}, NoFilter)
+
+	for name, expected := range map[string]bool{"/web": true, "/worker": true, "/web2": false, "/my-web": false} {
+		container := new(mocks.FilterableContainer)
+		container.On("Name").Return(name)
+		assert.Equal(t, expected, filter(container), name)
+		container.AssertExpectations(t)
+	}
+}

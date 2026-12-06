@@ -18,9 +18,12 @@ import (
 	apiMetrics "github.com/dallergy/watchtower/pkg/api/metrics"
 	"github.com/dallergy/watchtower/pkg/api/update"
 	"github.com/dallergy/watchtower/pkg/container"
+	"github.com/dallergy/watchtower/pkg/dashboard"
 	"github.com/dallergy/watchtower/pkg/filters"
 	"github.com/dallergy/watchtower/pkg/metrics"
 	"github.com/dallergy/watchtower/pkg/notifications"
+	"github.com/dallergy/watchtower/pkg/registry"
+	"github.com/dallergy/watchtower/pkg/registry/credentials"
 	t "github.com/dallergy/watchtower/pkg/types"
 	"github.com/robfig/cron"
 	log "github.com/sirupsen/logrus"
@@ -43,6 +46,8 @@ var (
 	rollingRestart    bool
 	scope             string
 	labelPrecedence   bool
+	runHistory        = dashboard.NewHistory()
+	credentialStore   *credentials.Store
 )
 
 var rootCmd = NewRootCommand()
@@ -132,6 +137,16 @@ func PreRun(cmd *cobra.Command, _ []string) {
 
 	notifier = notifications.NewNotifier(cmd)
 	notifier.AddLogHook()
+
+	credentialsFile, _ := f.GetString("registry-credentials-file")
+	store, err := credentials.NewStore(credentialsFile)
+	if err != nil {
+		// Never overwrite a file that could not be read: keep the store in memory only
+		log.Errorf("%s. Saving registry logins is disabled until this is fixed.", err)
+		store, _ = credentials.NewStore("")
+	}
+	credentialStore = store
+	registry.SetCredentialStore(credentialStore)
 }
 
 // Run is the main execution flow of the command
@@ -142,6 +157,8 @@ func Run(c *cobra.Command, names []string) {
 	enableMetricsAPI, _ := c.PersistentFlags().GetBool("http-api-metrics")
 	unblockHTTPAPI, _ := c.PersistentFlags().GetBool("http-api-periodic-polls")
 	apiToken, _ := c.PersistentFlags().GetString("http-api-token")
+	enableDashboard, _ := c.PersistentFlags().GetBool("http-api-ui")
+	apiPort, _ := c.PersistentFlags().GetInt("http-api-port")
 	healthCheck, _ := c.PersistentFlags().GetBool("health-check")
 
 	if healthCheck {
@@ -157,6 +174,11 @@ func Run(c *cobra.Command, names []string) {
 		log.Fatal("Rolling restarts is not compatible with the global monitor only flag")
 	}
 
+	// Check this before anything else, so a misconfigured instance exits without stopping other ones
+	if (enableUpdateAPI || enableMetricsAPI || enableDashboard) && apiToken == "" && !runOnce {
+		log.Fatal("api token is empty or has not been set. exiting")
+	}
+
 	awaitDockerClient()
 
 	if err := actions.CheckForSanity(client, filter, rollingRestart); err != nil {
@@ -165,7 +187,7 @@ func Run(c *cobra.Command, names []string) {
 
 	if runOnce {
 		writeStartupMessage(c, time.Time{}, filterDesc)
-		runUpdatesWithNotifications(filter)
+		runUpdatesWithNotifications(filter, dashboard.TriggerRunOnce, dashboard.ModeUpdate, dashboard.Target{})
 		notifier.Close()
 		os.Exit(0)
 		return
@@ -180,10 +202,14 @@ func Run(c *cobra.Command, names []string) {
 	updateLock <- true
 
 	httpAPI := api.New(apiToken)
+	if apiPort <= 0 || apiPort > 65535 {
+		log.Fatalf("Invalid HTTP API port %d", apiPort)
+	}
+	httpAPI.Addr = ":" + strconv.Itoa(apiPort)
 
 	if enableUpdateAPI {
 		updateHandler := update.New(func(images []string) {
-			metric := runUpdatesWithNotifications(filters.FilterByImage(images, filter))
+			metric := runUpdatesWithNotifications(filters.FilterByImage(images, filter), dashboard.TriggerAPI, dashboard.ModeUpdate, dashboard.Target{Images: images})
 			metrics.RegisterScan(metric)
 		}, updateLock)
 		httpAPI.RegisterFunc(updateHandler.Path, updateHandler.Handle)
@@ -197,6 +223,10 @@ func Run(c *cobra.Command, names []string) {
 	if enableMetricsAPI {
 		metricsHandler := apiMetrics.New()
 		httpAPI.RegisterHandler(metricsHandler.Path, metricsHandler.Handle)
+	}
+
+	if enableDashboard {
+		newDashboard(c, filter, filterDesc, updateLock).Register(httpAPI)
 	}
 
 	if err := httpAPI.Start(enableUpdateAPI && !unblockHTTPAPI); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -294,9 +324,12 @@ func writeStartupMessage(c *cobra.Command, sched time.Time, filtering string) {
 		startupLog.Info("Periodic runs are not enabled.")
 	}
 
+	apiPort, _ := c.PersistentFlags().GetInt("http-api-port")
 	if enableUpdateAPI {
-		// TODO: make listen port configurable
-		startupLog.Info("The HTTP API is enabled at :8080.")
+		startupLog.Infof("The HTTP API is enabled at :%d.", apiPort)
+	}
+	if enableDashboard, _ := c.PersistentFlags().GetBool("http-api-ui"); enableDashboard {
+		startupLog.Infof("The dashboard is available on port %d.", apiPort)
 	}
 
 	if !noStartupMessage {
@@ -322,7 +355,7 @@ func runUpgradesOnSchedule(c *cobra.Command, filter t.Filter, filtering string, 
 			select {
 			case v := <-lock:
 				defer func() { lock <- v }()
-				metric := runUpdatesWithNotifications(filter)
+				metric := runUpdatesWithNotifications(filter, dashboard.TriggerSchedule, dashboard.ModeUpdate, dashboard.Target{})
 				metrics.RegisterScan(metric)
 			default:
 				// Update was skipped
@@ -343,6 +376,12 @@ func runUpgradesOnSchedule(c *cobra.Command, filter t.Filter, filtering string, 
 	writeStartupMessage(c, scheduler.Entries()[0].Schedule.Next(time.Now()), filtering)
 
 	scheduler.Start()
+	runHistory.SetNextRun(func() time.Time {
+		if entries := scheduler.Entries(); len(entries) > 0 {
+			return entries[0].Next
+		}
+		return time.Time{}
+	})
 
 	// Graceful shut-down on SIGINT/SIGTERM
 	interrupt := make(chan os.Signal, 1)
@@ -356,9 +395,8 @@ func runUpgradesOnSchedule(c *cobra.Command, filter t.Filter, filtering string, 
 	return nil
 }
 
-func runUpdatesWithNotifications(filter t.Filter) *metrics.Metric {
-	notifier.StartNotification()
-	updateParams := t.UpdateParams{
+func newUpdateParams(filter t.Filter) t.UpdateParams {
+	return t.UpdateParams{
 		Filter:          filter,
 		Cleanup:         cleanup,
 		NoRestart:       noRestart,
@@ -369,10 +407,22 @@ func runUpdatesWithNotifications(filter t.Filter) *metrics.Metric {
 		LabelPrecedence: labelPrecedence,
 		NoPull:          noPull,
 	}
+}
+
+// runUpdatesWithNotifications runs an update session, or a check that only looks for new images
+// when mode is dashboard.ModeCheck, and records it in the run history
+func runUpdatesWithNotifications(filter t.Filter, trigger dashboard.Trigger, mode dashboard.Mode, target dashboard.Target) *metrics.Metric {
+	notifier.StartNotification()
+	updateParams := newUpdateParams(filter)
+	if mode == dashboard.ModeCheck {
+		updateParams.MonitorOnly = true
+	}
+	runID := runHistory.Start(trigger, mode, target)
 	result, err := actions.Update(client, updateParams)
 	if err != nil {
 		log.Error(err)
 	}
+	runHistory.Finish(runID, result, err)
 	notifier.SendNotification(result)
 	metricResults := metrics.NewMetric(result)
 	notifications.LocalLog.WithFields(log.Fields{

@@ -57,6 +57,11 @@ services:
 
 - **Small and secure**: a static binary on an empty (`scratch`) base image. There is no shell and there are no OS
   packages, and every build is scanned for vulnerabilities before it is published.
+- **Web dashboard**: see which containers have updates, check or update them on demand, and add Docker Hub,
+  GHCR or other registry logins from your browser. Enable it with `WATCHTOWER_HTTP_API_UI=true`, see
+  [the documentation](https://dallergy.github.io/watchtower/web-dashboard/).
+
+  ![The Watchtower dashboard](docs/assets/dashboard.png)
 - **Built-in notifications**: Gotify, ntfy, Slack, Discord, Telegram, email, Microsoft Teams, Pushover and webhooks,
   configured with [Apprise](https://github.com/caronc/apprise) style URLs, with no sidecar container.
 - **Current Docker support**: the Docker API version is negotiated with the daemon, from Docker Engine 19.03 to the

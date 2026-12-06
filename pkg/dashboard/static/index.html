@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Watchtower</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <noscript><p class="noscript">The Watchtower dashboard needs JavaScript.</p></noscript>
+
+  <!-- Sign in -->
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="off">
+      <img src="assets/logo.png" alt="" width="64" height="64" class="login-logo">
+      <h1>Watchtower</h1>
+      <p class="muted">Sign in with the HTTP API token of this instance (<code>WATCHTOWER_HTTP_API_TOKEN</code>).</p>
+      <label class="field">
+        <span>API token</span>
+        <input id="login-token" type="password" autocomplete="current-password" required spellcheck="false">
+      </label>
+      <label class="check">
+        <input id="login-remember" type="checkbox">
+        <span>Remember on this device</span>
+      </label>
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+    </form>
+  </main>
+
+  <!-- Application -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="assets/logo.png" alt="" width="28" height="28">
+        <span class="brand-name">Watchtower</span>
+        <span id="version" class="chip"></span>
+      </div>
+      <div class="topbar-actions">
+        <span id="run-state" class="run-state" role="status" aria-live="polite">
+          <span class="dot"></span><span class="run-state-text">Idle</span>
+        </span>
+        <button id="btn-check" class="btn" type="button" title="Pull new images and report what would change, without restarting anything">Check for updates</button>
+        <button id="btn-update" class="btn btn-primary" type="button" title="Pull new images and recreate the containers using them">Update now</button>
+        <button id="btn-theme" class="btn btn-icon" type="button" title="Theme" aria-label="Switch theme"></button>
+        <button id="btn-logout" class="btn btn-icon" type="button" title="Sign out" aria-label="Sign out">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Sections">
+      <a href="#overview" data-tab="overview">Overview</a>
+      <a href="#containers" data-tab="containers">Containers</a>
+      <a href="#activity" data-tab="activity">Activity</a>
+      <a href="#registries" data-tab="registries">Registries</a>
+      <a href="#logs" data-tab="logs">Logs</a>
+      <a href="#settings" data-tab="settings">Settings</a>
+    </nav>
+
+    <main class="content">
+      <!-- Overview -->
+      <section id="tab-overview" class="tab" hidden>
+        <div class="stats">
+          <div class="stat"><span class="stat-label">Watched containers</span><span id="stat-watched" class="stat-value">–</span><span id="stat-watched-sub" class="stat-sub"></span></div>
+          <div class="stat"><span class="stat-label">Updates available</span><span id="stat-stale" class="stat-value">–</span><span id="stat-stale-sub" class="stat-sub"></span></div>
+          <div class="stat"><span class="stat-label">Last run</span><span id="stat-last" class="stat-value">–</span><span id="stat-last-sub" class="stat-sub"></span></div>
+          <div class="stat"><span class="stat-label">Next run</span><span id="stat-next" class="stat-value">–</span><span id="stat-next-sub" class="stat-sub"></span></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h2>Recent activity</h2>
+              <a href="#activity" class="link">View all</a>
+            </div>
+            <div id="overview-runs" class="run-list compact"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>Registry logins</h2>
+              <a href="#registries" class="link">Manage</a>
+            </div>
+            <div id="overview-registries"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Containers -->
+      <section id="tab-containers" class="tab" hidden>
+        <div class="toolbar">
+          <input id="container-search" type="search" placeholder="Filter by name or image" aria-label="Filter containers">
+          <label class="check"><input id="container-watched" type="checkbox" checked><span>Watched only</span></label>
+          <span class="spacer"></span>
+          <button id="btn-refresh-containers" class="btn" type="button">Refresh</button>
+        </div>
+        <div class="card flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>Container</th><th>Image</th><th>State</th><th>Last result</th><th class="right">Actions</th></tr>
+              </thead>
+              <tbody id="container-rows"></tbody>
+            </table>
+          </div>
+          <p id="container-empty" class="empty" hidden></p>
+        </div>
+      </section>
+
+      <!-- Activity -->
+      <section id="tab-activity" class="tab" hidden>
+        <p class="muted intro">The most recent runs since Watchtower started. History is kept in memory and resets on restart.</p>
+        <div id="activity-runs" class="run-list"></div>
+      </section>
+
+      <!-- Registries -->
+      <section id="tab-registries" class="tab" hidden>
+        <div class="grid-2 registries">
+          <div class="card">
+            <div class="card-head"><h2>Add a registry login</h2></div>
+            <p class="muted small">Logins are used to check for and pull new images of private repositories, and raise the Docker Hub pull rate limit. A login saved here takes precedence over <code>REPO_USER</code>/<code>REPO_PASS</code> and the Docker config file for its registry.</p>
+            <div id="registry-readonly" class="notice warn" hidden></div>
+            <form id="registry-form" class="form" autocomplete="off">
+              <label class="field">
+                <span>Registry</span>
+                <select id="registry-preset">
+                  <option value="docker.io">Docker Hub</option>
+                  <option value="ghcr.io">GitHub Container Registry (ghcr.io)</option>
+                  <option value="quay.io">Quay.io</option>
+                  <option value="registry.gitlab.com">GitLab Container Registry</option>
+                  <option value="custom">Other registry…</option>
+                </select>
+              </label>
+              <label id="registry-custom-field" class="field" hidden>
+                <span>Registry address</span>
+                <input id="registry-custom" type="text" placeholder="registry.example.com:5000" spellcheck="false" autocapitalize="off">
+              </label>
+              <label class="field">
+                <span>Username</span>
+                <input id="registry-username" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+              </label>
+              <label class="field">
+                <span id="registry-password-label">Password or access token</span>
+                <input id="registry-password" type="password" autocomplete="new-password" spellcheck="false">
+                <small id="registry-hint" class="hint"></small>
+              </label>
+              <div id="registry-result" class="notice" role="status" hidden></div>
+              <div class="form-actions">
+                <button id="registry-test" type="button" class="btn">Test login</button>
+                <button id="registry-save" type="submit" class="btn btn-primary">Save login</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <div class="card-head"><h2>Saved logins</h2></div>
+              <div id="registry-list"></div>
+              <p id="registry-file" class="muted small"></p>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Other credential sources</h2></div>
+              <div id="registry-other"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Logs -->
+      <section id="tab-logs" class="tab" hidden>
+        <div class="toolbar">
+          <select id="log-level" aria-label="Minimum level">
+            <option value="info">Info and above</option>
+            <option value="warning">Warnings and errors</option>
+            <option value="error">Errors only</option>
+          </select>
+          <label class="check"><input id="log-follow" type="checkbox" checked><span>Follow</span></label>
+          <span class="spacer"></span>
+          <button id="btn-clear-logs" class="btn" type="button">Clear</button>
+        </div>
+        <div class="card flush">
+          <div id="log-view" class="logs" role="log" aria-live="off"></div>
+        </div>
+        <p class="muted small">Shows info, warning and error messages. Debug and trace messages are never shown here, as they can include credentials.</p>
+      </section>
+
+      <!-- Settings -->
+      <section id="tab-settings" class="tab" hidden>
+        <div class="card">
+          <div class="card-head"><h2>Configuration</h2></div>
+          <p class="muted small">The settings this instance was started with. They are set with command line arguments or <code>WATCHTOWER_*</code> environment variables, and take effect when the container is recreated.</p>
+          <dl id="settings-list" class="kv"></dl>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body" class="muted"></p>
+      <div class="form-actions">
+        <button value="cancel" class="btn" type="submit">Cancel</button>
+        <button value="ok" id="confirm-ok" class="btn btn-primary" type="submit">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

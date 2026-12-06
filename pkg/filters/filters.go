@@ -119,6 +119,24 @@ func FilterByImage(images []string, baseFilter t.Filter) t.Filter {
 	}
 }
 
+// FilterByContainerNames returns all containers whose name is exactly one of the given names,
+// with or without the leading slash, and that also match the base filter
+func FilterByContainerNames(names []string, baseFilter t.Filter) t.Filter {
+	if len(names) == 0 {
+		return baseFilter
+	}
+
+	return func(c t.FilterableContainer) bool {
+		name := strings.TrimPrefix(c.Name(), "/")
+		for _, target := range names {
+			if strings.TrimPrefix(target, "/") == name {
+				return baseFilter(c)
+			}
+		}
+		return false
+	}
+}
+
 // BuildFilter creates the needed filter of containers
 func BuildFilter(names []string, disableNames []string, enableLabel bool, scope string) (t.Filter, string) {
 	sb := strings.Builder{}

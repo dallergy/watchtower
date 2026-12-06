@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sort"
 
+	stored "github.com/dallergy/watchtower/pkg/registry/credentials"
 	"github.com/dallergy/watchtower/pkg/registry/helpers"
 	cliconfig "github.com/docker/cli/cli/config"
 	"github.com/docker/cli/cli/config/configfile"
@@ -14,15 +16,45 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// credentialStore holds the registry logins added at runtime, e.g. through the dashboard
+var credentialStore *stored.Store
+
+// SetCredentialStore sets the store with registry logins that take precedence over other credentials
+func SetCredentialStore(store *stored.Store) {
+	credentialStore = store
+}
+
 // EncodedAuth returns an encoded auth config for the given registry
-// loaded from environment variables or docker config
+// loaded from the stored registry logins, environment variables or docker config
 // as available in that order
 func EncodedAuth(ref string) (string, error) {
+	if auth, found, err := EncodedStoreAuth(ref); found || err != nil {
+		return auth, err
+	}
 	auth, err := EncodedEnvAuth()
 	if err != nil {
 		auth, err = EncodedConfigAuth(ref)
 	}
 	return auth, err
+}
+
+// EncodedStoreAuth returns an encoded auth config for the registry of the given image,
+// if a login for it has been stored (for example through the dashboard)
+func EncodedStoreAuth(imageRef string) (string, bool, error) {
+	if credentialStore == nil {
+		return "", false, nil
+	}
+	server, err := helpers.GetRegistryAddress(imageRef)
+	if err != nil {
+		return "", false, nil
+	}
+	cred, found := credentialStore.Get(server)
+	if !found {
+		return "", false, nil
+	}
+	log.Debugf("Loaded stored auth credentials for user %s, on registry %s", cred.Username, server)
+	auth, err := EncodeAuth(types.AuthConfig{Username: cred.Username, Password: cred.Password})
+	return auth, true, err
 }
 
 // EncodedEnvAuth returns an encoded auth config for the given registry
@@ -95,4 +127,37 @@ func EncodeAuth(authConfig types.AuthConfig) (string, error) {
 		return "", err
 	}
 	return base64.URLEncoding.EncodeToString(buf), nil
+}
+
+// ConfigAuthSummary lists the registries that have credentials in the docker config file,
+// along with the path of that file and the credential helper it uses, if any.
+// No credentials are returned.
+func ConfigAuthSummary() (path string, registries []string, credsStore string) {
+	configDir := os.Getenv("DOCKER_CONFIG")
+	if configDir == "" {
+		configDir = "/"
+	}
+	configFile, err := cliconfig.Load(configDir)
+	if err != nil || configFile == nil {
+		return "", nil, ""
+	}
+	if _, err := os.Stat(configFile.Filename); err != nil {
+		return "", nil, ""
+	}
+	for server := range configFile.AuthConfigs {
+		registries = append(registries, server)
+	}
+	for server := range configFile.CredentialHelpers {
+		registries = append(registries, server)
+	}
+	sort.Strings(registries)
+	return configFile.Filename, registries, configFile.CredentialsStore
+}
+
+// EnvAuthUsername returns the user set with REPO_USER, if REPO_USER and REPO_PASS are both set
+func EnvAuthUsername() string {
+	if os.Getenv("REPO_USER") != "" && os.Getenv("REPO_PASS") != "" {
+		return os.Getenv("REPO_USER")
+	}
+	return ""
 }
