@@ -18,17 +18,24 @@ const (
 	idleTimeout       = 2 * time.Minute
 )
 
+// DefaultAddr is the address the API listens on unless another port is configured
+const DefaultAddr = ":8080"
+
 // API is the http server responsible for serving the HTTP API endpoints
 type API struct {
 	Token       string
+	Addr        string
 	hasHandlers bool
+	mux         *http.ServeMux
 }
 
 // New is a factory function creating a new API instance
 func New(token string) *API {
 	return &API{
 		Token:       token,
+		Addr:        DefaultAddr,
 		hasHandlers: false,
+		mux:         http.NewServeMux(),
 	}
 }
 
@@ -49,13 +56,25 @@ func (api *API) RequireToken(fn http.HandlerFunc) http.HandlerFunc {
 // RegisterFunc is a wrapper around http.HandleFunc that also sets the flag used to determine whether to launch the API
 func (api *API) RegisterFunc(path string, fn http.HandlerFunc) {
 	api.hasHandlers = true
-	http.HandleFunc(path, api.RequireToken(fn))
+	api.mux.HandleFunc(path, api.RequireToken(fn))
 }
 
 // RegisterHandler is a wrapper around http.Handler that also sets the flag used to determine whether to launch the API
 func (api *API) RegisterHandler(path string, handler http.Handler) {
 	api.hasHandlers = true
-	http.Handle(path, api.RequireToken(handler.ServeHTTP))
+	api.mux.Handle(path, api.RequireToken(handler.ServeHTTP))
+}
+
+// RegisterPublic registers a handler that is served without requiring the token,
+// such as the static files of the dashboard
+func (api *API) RegisterPublic(path string, handler http.Handler) {
+	api.hasHandlers = true
+	api.mux.Handle(path, handler)
+}
+
+// Handler returns the handler serving all registered endpoints
+func (api *API) Handler() http.Handler {
+	return api.mux
 }
 
 // Start the API and serve over HTTP. Requires an API Token to be set.
@@ -71,18 +90,20 @@ func (api *API) Start(block bool) error {
 	}
 
 	if block {
-		runHTTPServer()
+		api.runHTTPServer()
 	} else {
 		go func() {
-			runHTTPServer()
+			api.runHTTPServer()
 		}()
 	}
 	return nil
 }
 
-func runHTTPServer() {
+func (api *API) runHTTPServer() {
+	log.Debugf("Watchtower HTTP API listening on %s", api.Addr)
 	server := &http.Server{
-		Addr:              ":8080",
+		Addr:              api.Addr,
+		Handler:           api.mux,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		IdleTimeout:       idleTimeout,

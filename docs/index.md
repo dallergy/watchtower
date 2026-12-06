@@ -88,6 +88,15 @@ complete, commented setup.
 
     [:octicons-arrow-right-24: Container selection](container-selection.md)
 
+-   :material-monitor-dashboard:{ .lg .middle } __Web dashboard__
+
+    ---
+
+    See which containers have updates, update them with a click, and add Docker Hub, GHCR or other
+    registry logins from your browser.
+
+    [:octicons-arrow-right-24: Web dashboard](web-dashboard.md)
+
 -   :material-api:{ .lg .middle } __Automation friendly__
 
     ---

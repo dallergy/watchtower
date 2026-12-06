@@ -6,8 +6,14 @@ services:
     image: shounak6942/watchtower:latest # or ghcr.io/dallergy/watchtower:latest
     container_name: watchtower
     restart: unless-stopped
+    # The web dashboard (WATCHTOWER_HTTP_API_UI) listens on this port. Keep it bound to localhost
+    # or a private network, see docs/web-dashboard.md.
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      # Registry logins added in the dashboard are saved here
+      - watchtower-data:/data
       # Optional Apprise config file with notification URLs:
       # - ./apprise.yml:/config/apprise.yml:ro
     environment:
@@ -21,3 +27,9 @@ services:
       # Notification services, e.g. gotifys://gotify.example.com/token (see docs/notifications.md)
       WATCHTOWER_NOTIFICATION_URL: ${WATCHTOWER_NOTIFICATION_URL:-}
       WATCHTOWER_NOTIFICATION_APPRISE_CONFIG: ${WATCHTOWER_NOTIFICATION_APPRISE_CONFIG:-}
+      # Web dashboard: set WATCHTOWER_HTTP_API_UI=true and a token in .env, then open http://localhost:8080
+      WATCHTOWER_HTTP_API_UI: ${WATCHTOWER_HTTP_API_UI:-false}
+      WATCHTOWER_HTTP_API_TOKEN: ${WATCHTOWER_HTTP_API_TOKEN:-}
+
+volumes:
+  watchtower-data:

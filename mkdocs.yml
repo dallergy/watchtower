@@ -75,6 +75,7 @@ nav:
        - 'Usage overview': 'usage-overview.md'
        - 'Compose and environment': 'compose.md'
        - 'Updating Watchtower': 'updating.md'
+       - 'Web dashboard': 'web-dashboard.md'
    - 'Configuration':
        - 'Arguments': 'arguments.md'
        - 'Container selection': 'container-selection.md'

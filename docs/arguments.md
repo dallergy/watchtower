@@ -358,6 +358,40 @@ Environment Variable: WATCHTOWER_HTTP_API_PERIODIC_POLLS
              Default: false
 ```
 
+## HTTP API dashboard
+Serves the [web dashboard](web-dashboard.md) at the root of the HTTP API (`http://<host>:8080/`). From it, you can see
+the watched containers, check for and apply updates, and manage registry logins. Requires
+[`--http-api-token`](#http_api_token). Unlike `--http-api-update`, it does not turn off periodic runs.
+
+```text
+            Argument: --http-api-ui
+Environment Variable: WATCHTOWER_HTTP_API_UI
+                Type: Boolean
+             Default: false
+```
+
+## HTTP API port
+The port the HTTP API, the metrics endpoint and the dashboard listen on.
+
+```text
+            Argument: --http-api-port
+Environment Variable: WATCHTOWER_HTTP_API_PORT
+                Type: Integer
+             Default: 8080
+```
+
+## Registry credentials file
+The file in which the registry logins added through the [dashboard](web-dashboard.md#registry_logins) are saved.
+Mount a volume at its folder to keep them when the container is recreated. Logins saved there are used even when
+the dashboard is turned off.
+
+```text
+            Argument: --registry-credentials-file
+Environment Variable: WATCHTOWER_REGISTRY_CREDENTIALS_FILE
+                Type: String
+             Default: /data/registries.json
+```
+
 ## Filter by scope
 Update containers that have a `com.centurylinklabs.watchtower.scope` label set with the same value as the given argument. 
 This enables [running multiple instances](running-multiple-instances.md).
