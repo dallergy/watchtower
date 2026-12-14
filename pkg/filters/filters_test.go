@@ -331,3 +331,11 @@ func TestBuildFilterDisableContainer(t *testing.T) {
 	assert.False(t, filter(container))
 	container.AssertExpectations(t)
 }
+
+func TestFilterByNamesInvalidRegex(t *testing.T) {
+	filter := FilterByNames([]string{"web[", `cache-\d+`}, NoFilter)
+
+	assert.True(t, filter(namedContainer("/web[")), "an invalid pattern still matches literally")
+	assert.False(t, filter(namedContainer("/web")))
+	assert.True(t, filter(namedContainer("/cache-7")), "later valid patterns are still applied")
+}
